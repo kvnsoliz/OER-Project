@@ -1,6 +1,6 @@
 # OER Class Search
 
-A tool that takes a GSU course code or name, looks up its official title, and automatically finds the most relevant open educational resource (OER) link from [Galileo OER](https://oer.galileo.usg.edu) for that course. Available as both a command-line script (`classTest.py`) and a Flask web app (`app.py`).
+A tool that takes a GGC course code or name, looks up its official title, and automatically finds the most relevant open educational resource (OER) link from [Galileo OER](https://oer.galileo.usg.edu) for that course. Available as both a command-line script (`classTest.py`) and a Flask web app (`app.py`).
 
 ---
 
