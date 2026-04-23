@@ -1,0 +1,14 @@
+# Python bytecode (compiled files)
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+venv/
+env/
+
+# VS Code settings
+.vscode/
+
+# System files
+.DS_Store
+Thumbs.db

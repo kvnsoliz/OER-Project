@@ -1,62 +1,316 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>OER Course Search</title>
-    <style>
-        body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; padding-top: 50px; background: #f4f4f9; }
-        .container { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); width: 400px; }
-        input { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; }
-        button { width: 100%; padding: 10px; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
-        button:disabled { background: #ccc; }
-        #result { margin-top: 20px; word-break: break-all; line-height: 1.5; }
-        .loader { color: #666; font-style: italic; }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>OER Finder</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f5f5f0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2rem;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 14px;
+      box-shadow: 0 2px 16px rgba(0,0,0,0.08);
+      padding: 2.5rem 2rem;
+      width: 100%;
+      max-width: 560px;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin-bottom: 0.4rem;
+      color: #1a1a1a;
+    }
+
+    .subtitle {
+      color: #666;
+      font-size: 0.9rem;
+      margin-bottom: 1.8rem;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 0.6rem;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      border: 1.5px solid #ddd;
+      border-radius: 8px;
+      padding: 0.65rem 1rem;
+      font-size: 1rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    input[type="text"]:focus { border-color: #5b5ef4; }
+
+    button {
+      background: #5b5ef4;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.65rem 1.4rem;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.2s;
+      white-space: nowrap;
+    }
+
+    button:hover { background: #4346d4; }
+    button:disabled { background: #a0a0f0; cursor: not-allowed; }
+
+    #result {
+      margin-top: 1.6rem;
+      display: none;
+    }
+
+    .result-course {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #888;
+      margin-bottom: 0.5rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .result-summary {
+      font-size: 0.97rem;
+      color: #333;
+      line-height: 1.55;
+      margin-bottom: 1rem;
+    }
+
+    .results-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      margin-top: 1rem;
+    }
+
+    .result-item {
+      border: 1.5px solid #eee;
+      border-radius: 9px;
+      padding: 0.75rem 1rem;
+      transition: border-color 0.2s;
+    }
+
+    .result-item:hover { border-color: #c0c4ff; }
+
+    .result-item--first {
+      border-color: #c0c4ff;
+      background: #f8f8ff;
+    }
+
+    .result-item-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .result-item-top a {
+      color: #3b3ecc;
+      font-weight: 500;
+      font-size: 0.95rem;
+      text-decoration: none;
+      flex: 1;
+    }
+
+    .result-item-top a:hover { text-decoration: underline; }
+
+    .result-item-meta {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+      flex-shrink: 0;
+    }
+
+    .result-item-url {
+      font-size: 0.75rem;
+      color: #999;
+      margin-top: 0.3rem;
+      word-break: break-all;
+    }
+
+    .source-badge {
+      font-size: 0.7rem;
+      font-weight: 600;
+      padding: 0.15rem 0.55rem;
+      border-radius: 20px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .source-badge--galileo {
+      background: #eef5ff;
+      color: #1a56cc;
+    }
+
+    .source-badge--libre {
+      background: #eefff5;
+      color: #1a8a4a;
+    }
+
+    .license-pill {
+      background: #f0f0f0;
+      color: #666;
+      font-size: 0.7rem;
+      padding: 0.1rem 0.5rem;
+      border-radius: 20px;
+      white-space: nowrap;
+    }
+
+    .keywords-row {
+      margin-top: 1rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .keyword-pill {
+      background: #f0f0f0;
+      color: #555;
+      border-radius: 20px;
+      padding: 0.2rem 0.7rem;
+      font-size: 0.78rem;
+    }
+
+    .error-box {
+      background: #fff2f2;
+      border: 1px solid #fcc;
+      border-radius: 8px;
+      padding: 0.8rem 1rem;
+      color: #c00;
+      font-size: 0.9rem;
+    }
+
+    .spinner-wrap {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      color: #666;
+      font-size: 0.9rem;
+    }
+
+    .spinner {
+      width: 18px;
+      height: 18px;
+      border: 2.5px solid #ddd;
+      border-top-color: #5b5ef4;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
 </head>
 <body>
+  <div class="card">
+    <h1>OER Finder</h1>
+    <p class="subtitle">Enter a course code or name to find free Open Educational Resources.</p>
 
-<div class="container">
-    <h2>Course OER Finder</h2>
-    <input type="text" id="courseInput" placeholder="e.g. ITEC 1001">
-    <button onclick="searchCourse()" id="searchBtn">Find Resource</button>
+    <div class="input-row">
+      <input
+        type="text"
+        id="course-input"
+        placeholder="e.g. ENGL 1101 or Biology"
+        autocomplete="off"
+      />
+      <button id="search-btn" onclick="doSearch()">Search</button>
+    </div>
 
     <div id="result"></div>
-</div>
+  </div>
 
-<script>
-    async function searchCourse() {
-        const input = document.getElementById('courseInput').value;
-        const btn = document.getElementById('searchBtn');
-        const resDiv = document.getElementById('result');
+  <script>
+    const input  = document.getElementById("course-input");
+    const btn    = document.getElementById("search-btn");
+    const result = document.getElementById("result");
 
-        if (!input) return;
+    input.addEventListener("keydown", e => { if (e.key === "Enter") doSearch(); });
 
-        // UI State: Loading
-        btn.disabled = true;
-        resDiv.innerHTML = '<p class="loader">Searching Galileo OER (this takes a few seconds)...</p>';
+    async function doSearch() {
+      const course = input.value.trim();
+      if (!course) return;
 
-        try {
-            const response = await fetch('/search', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ course: input })
-            });
-            const data = await response.json();
+      btn.disabled = true;
+      result.style.display = "block";
+      result.innerHTML = `
+        <div class="spinner-wrap">
+          <div class="spinner"></div>
+          Searching Galileo OER and LibreTexts simultaneously…
+        </div>`;
 
-            if (data.error) {
-                resDiv.innerHTML = `<p style="color:red">${data.error}</p>`;
-            } else {
-                resDiv.innerHTML = `
-                    <strong>Course:</strong> ${data.course}<br>
-                    <strong>Link:</strong> <a href="${data.link}" target="_blank">${data.link}</a>
-                `;
-            }
-        } catch (e) {
-            resDiv.innerHTML = '<p style="color:red">Error connecting to server.</p>';
-        } finally {
-            btn.disabled = false;
+      try {
+        const res = await fetch("/search", {
+          method:  "POST",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify({ course })
+        });
+        const data = await res.json();
+
+        if (data.error) {
+          result.innerHTML = `<div class="error-box">${data.error}</div>`;
+          return;
         }
-    }
-</script>
 
+        // Keyword pills
+        const pillsHtml = (data.keywords && data.keywords.length)
+          ? `<div class="keywords-row">${data.keywords.map(k =>
+              `<span class="keyword-pill">${k}</span>`).join("")}</div>`
+          : "";
+
+        // Results list
+        const resultsHtml = (data.results && data.results.length)
+          ? data.results.map((r, i) => `
+              <div class="result-item ${i === 0 ? 'result-item--first' : ''}">
+                <div class="result-item-top">
+                  <a href="${r.url}" target="_blank" rel="noopener">
+                    ${r.title || r.url}
+                  </a>
+                  <div class="result-item-meta">
+                    <span class="source-badge source-badge--${r.source === 'Galileo OER' ? 'galileo' : 'libre'}">${r.source}</span>
+                    ${r.license ? `<span class="license-pill">${r.license}</span>` : ""}
+                  </div>
+                </div>
+                <div class="result-item-url">${r.url}</div>
+              </div>
+            `).join("")
+          : `<div class="error-box">No resources found for this course.</div>`;
+
+        result.innerHTML = `
+          <div class="result-course">
+            ${data.course}
+          </div>
+          <div class="result-summary">${data.summary}</div>
+          <div class="results-list">${resultsHtml}</div>
+          ${pillsHtml}
+        `;
+
+      } catch (err) {
+        result.innerHTML = `<div class="error-box">Network error: ${err.message}</div>`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+  </script>
 </body>
 </html>

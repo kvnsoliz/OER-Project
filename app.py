@@ -1,3 +1,4 @@
+# app.py
 from flask import Flask, render_template, request, jsonify
 import urllib.parse
 import re
@@ -7,12 +8,26 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from webdriver_manager.chrome import ChromeDriverManager
 
+from scrapers.libretexts_scraper import search_libretexts
+from llm_orchestrator import map_course_to_keywords, summarize_result
+
 app = Flask(__name__)
 
-# --- CONFIGURATION & HELPERS FROM CLASSTEST.PY ---
+@app.after_request
+def no_cache(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+# ─────────────────────────────────────────────
+#  Configuration & helpers
+# ─────────────────────────────────────────────
+
 BASE = "https://oer.galileo.usg.edu"
-STOPWORDS = {"with", "and", "the", "for", "into", "from", "lab", "laboratory",
-             "introduction", "survey", "principles", "special", "topics"}
+STOPWORDS = {
+    "with", "and", "the", "for", "into", "from", "lab", "laboratory",
+    "introduction", "survey", "principles", "special", "topics"
+}
 NAV_SITES = [
     "network.bepress.com", "creativecommons.org", "facebook.com",
     "twitter.com", "linkedin.com", "instagram.com", "youtube.com",
@@ -21,19 +36,24 @@ NAV_SITES = [
     "plu.mx", "galileo.usg.edu/", "mailto:"
 ]
 
-def normalize(text):
+
+def normalize(text: str) -> str:
     return text.lower().replace(" ", "")
 
-def normalize_code(code):
+
+def normalize_code(code: str) -> str:
     return re.sub(r'h$', '', code.strip().lower().replace(" ", ""))
 
-def is_oer_content_link(href):
+
+def is_oer_content_link(href: str) -> bool:
     return bool(re.search(r'oer\.galileo\.usg\.edu/[a-z\-]+/\d+', href))
 
-def is_nav_link(href):
+
+def is_nav_link(href: str) -> bool:
     return any(s in href.lower() for s in NAV_SITES)
 
-def get_ext_links(driver):
+
+def get_ext_links(driver) -> list:
     results = []
     for a in driver.find_elements(By.TAG_NAME, "a"):
         href = a.get_attribute("href") or ""
@@ -44,7 +64,8 @@ def get_ext_links(driver):
         results.append(href)
     return results
 
-def get_oer_content_links(driver):
+
+def get_oer_content_links(driver) -> list:
     seen = set()
     results = []
     for a in driver.find_elements(By.TAG_NAME, "a"):
@@ -54,21 +75,35 @@ def get_oer_content_links(driver):
             results.append((a.text.strip(), href))
     return results
 
-# --- THE ACTUAL SCRAPER LOGIC ---
-def get_top_result(course_name):
+
+# ─────────────────────────────────────────────
+#  Core scraper
+# ─────────────────────────────────────────────
+
+def get_top_result(course_name: str) -> str:
+    """
+    Searches Galileo OER and returns the best external link found.
+    course_name should already be enriched with LLM keywords.
+    """
     query = urllib.parse.urlencode({"q": course_name})
     search_url = f"{BASE}/do/search/?{query}&start=0&context=8373871"
 
     options = webdriver.ChromeOptions()
-    options.add_argument("--headless") # Essential for web servers
+    options.add_argument("--headless")
     options.add_argument("--disable-gpu")
     options.add_argument("--no-sandbox")
     options.add_argument("--disable-dev-shm-usage")
 
-    driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
+    driver = webdriver.Chrome(
+        service=Service(ChromeDriverManager().install()),
+        options=options
+    )
 
     try:
-        keywords = [w.lower() for w in course_name.split() if len(w) > 2 and w.lower() not in STOPWORDS]
+        keywords = [
+            w.lower() for w in course_name.split()
+            if len(w) > 2 and w.lower() not in STOPWORDS
+        ]
         driver.get(search_url)
         time.sleep(4)
         l1_links = get_oer_content_links(driver)
@@ -117,7 +152,11 @@ def get_top_result(course_name):
     finally:
         driver.quit()
 
-# --- LOAD DATA ---
+
+# ─────────────────────────────────────────────
+#  Load classes.txt
+# ─────────────────────────────────────────────
+
 classes = {}
 try:
     with open("classes.txt", "r") as file:
@@ -126,19 +165,26 @@ try:
             if " - " in line:
                 short, full = line.split(" - ", 1)
                 classes[normalize_code(short)] = full.strip()
+    print(f"[app] Loaded {len(classes)} courses from classes.txt")
 except FileNotFoundError:
     print("CRITICAL: classes.txt not found!")
 
-# --- FLASK ROUTES ---
+
+# ─────────────────────────────────────────────
+#  Flask routes
+# ─────────────────────────────────────────────
+
 @app.route('/')
 def index():
     return render_template('index.html')
 
+
 @app.route('/search', methods=['POST'])
 def search():
     user_input = normalize_code(request.json.get("course", ""))
-    print(f"User searched for: {user_input}")
-    
+    print(f"\n[app] User searched for: '{user_input}'")
+
+    # ── 1. Look up course name ───────────────────────────────────────────────
     course_to_search = None
     if user_input in classes:
         course_to_search = classes[user_input]
@@ -147,22 +193,77 @@ def search():
             if user_input in key or user_input in normalize(value):
                 course_to_search = value
                 break
-    
+
+    # ── 2. LLM fallback if not in classes.txt ───────────────────────────────
     if not course_to_search:
-        return jsonify({"error": "Class not found in classes.txt."})
-    # 1. Clean the name specifically for the Galileo search bar
-    # This removes the word "honors" so the scraper finds the base textbook
+        llm_keywords = map_course_to_keywords(user_input)
+        if llm_keywords:
+            course_to_search = " ".join(llm_keywords)
+        else:
+            return jsonify({"error": "Course not found. Please check the course code and try again."})
+
     clean_query = re.sub(r'\bhonors\b', '', course_to_search, flags=re.IGNORECASE).strip()
 
-    print(f"Scraping Galileo for: {clean_query}") 
+    # ── 3. LLM keyword enrichment ────────────────────────────────────────────
+    llm_keywords = map_course_to_keywords(clean_query)
+    enriched_query = (clean_query + " " + " ".join(llm_keywords)).strip() if llm_keywords else clean_query
+
+    # ── 4. Run BOTH scrapers in parallel ─────────────────────────────────────
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_galileo():
+        print(f"[app] Trying Galileo: '{enriched_query}'")
+        link = get_top_result(enriched_query)
+        failed = (
+            not link
+            or link.startswith("No direct")
+            or link.startswith("Error")
+        )
+        if failed:
+            return []
+        return [{"title": course_to_search, "url": link, "source": "Galileo OER", "license": ""}]
+
+    def run_libretexts():
+        print(f"[app] Trying LibreTexts: '{enriched_query}'")
+        keywords_to_use = llm_keywords if llm_keywords else clean_query.split()
+        results = search_libretexts(keywords_to_use, max_results=5)
+        for r in results:
+            r["source"] = "LibreTexts"
+        return results
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future_galileo     = executor.submit(run_galileo)
+        future_libretexts  = executor.submit(run_libretexts)
+        galileo_results    = future_galileo.result()
+        libretexts_results = future_libretexts.result()
+
+    # ── 5. Merge and deduplicate by URL ──────────────────────────────────────
+    seen_urls = set()
+    all_results = []
+
+    for result in galileo_results + libretexts_results:
+        url = result.get("url", "").strip().rstrip("/")
+        if not url:
+            continue
+        if url not in seen_urls:
+            seen_urls.add(url)
+            all_results.append(result)
+
+    print(f"[app] Total unique results: {len(all_results)}")
+
+    # ── 6. LLM summary based on all results ──────────────────────────────────
+    if all_results:
+        summary = summarize_result(clean_query, all_results[0]["url"])
+    else:
+        summary = f"No OER resources were found for {clean_query}. Try searching manually on Galileo OER or LibreTexts."
     
-    # 2. Pass the CLEAN query to the scraper, not the original name
-    result_link = get_top_result(clean_query) 
-    
-    print(f"Found link: {result_link}")
-    
-    # 3. Return the original name to the UI so the user sees what they typed
-    return jsonify({"course": course_to_search, "link": result_link})
+    return jsonify({
+        "course":   course_to_search,
+        "results":  all_results,        # list of all unique results
+        "summary":  summary,
+        "keywords": llm_keywords,
+    })
+
 
 if __name__ == '__main__':
     app.run(debug=True)
